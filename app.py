@@ -31,11 +31,23 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# Windows: bundled lib/ goes first (the embeddable Python has no pip).
+# Linux: the bootstrap venv provides psutil; lib/ is appended LAST so it
+# never shadows it (the bundled psutil binary is Windows-only) — rich and
+# pynvml (pure Python) still resolve from lib/.
+_WIN = sys.platform == "win32"
 for p in (HERE, os.path.join(HERE, "lib")):
     if p not in sys.path:
-        sys.path.insert(0, p)
+        if _WIN:
+            sys.path.insert(0, p)
+        else:
+            sys.path.append(p)
 
-import psutil  # noqa: E402  (path set above)
+try:
+    import psutil  # noqa: E402  (path set above)
+except ImportError:
+    sys.exit("psutil is required — start via ./llm_monitor.sh "
+             "(or: pip install psutil)")
 
 try:
     import pynvml
@@ -88,7 +100,7 @@ def pcie_capacity_bps(handle) -> float:
 
 
 class Sampler:
-    VERSION = "v7"
+    VERSION = "v7.1"
 
     def __init__(self, peak_bps: float, disk_max_bps: float,
                  cpu_ppt: float = 142.0, cpu_idle: float = 25.0):

@@ -11,7 +11,8 @@ and tail the CSV file — giving us real Data Fabric / UMC counters:
     Mem Ch-A/B RdBw/WrBw    — per channel (Package-0 column)
 
 Requirements:
-  * AMD uProf installed (default C:\\Program Files\\AMD\\AMDuProf\\bin),
+  * AMD uProf installed (Windows: default C:\\Program Files\\AMD\\AMDuProf\\bin;
+    Linux: AMDuProfPcm on PATH, or AMDPROF_PCM=/path/to/binary),
   * run with administrator privileges (uProf PMU driver),
   * no other uProf/PMF clients running at the same time (counter collision).
 
@@ -23,6 +24,7 @@ import atexit
 import ctypes
 import glob
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -133,6 +135,12 @@ def find_pcm() -> str | None:
         hits = glob.glob(pat)
         if hits:
             return hits[0]
+    if sys.platform != "win32":
+        # AMD uProf for Linux: pick it up from PATH when installed; the
+        # AMDPROF_PCM variable (checked above) is the explicit override.
+        found = shutil.which("AMDuProfPcm")
+        if found:
+            return found
     return None
 
 
@@ -174,15 +182,18 @@ class DramSampler:
         try:
             # -r: reclaim PMU counters held by a previous / abruptly killed
             # client — without it the driver can get stuck in "General failure"
+            kw = {}
+            if sys.platform == "win32":
+                kw["creationflags"] = _CREATE_NO_WINDOW
             self.proc = subprocess.Popen(
                 [self.exe, "top", "-m", "memory", "-I", str(interval_ms),
                  "-r", "-o", self.path],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                creationflags=_CREATE_NO_WINDOW,
                 # run from TEMP: the child must never hold its CWD in the
                 # monitor's own folder (otherwise that folder cannot be
                 # deleted/updated while the monitor runs)
                 cwd=tempfile.gettempdir(),
+                **kw,
             )
             atexit.register(self.close)
             # tie the child's lifetime to ours: if this process dies for any

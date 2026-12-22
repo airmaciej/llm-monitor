@@ -28,12 +28,22 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v7"
+VERSION = "v7.1"
+# Windows: bundled lib/ first; Linux: venv psutil wins, lib/ appended last
+# (the bundled psutil binary is Windows-only; rich/pynvml are pure Python).
+_WIN = sys.platform == "win32"
 for p in (HERE, os.path.join(HERE, "lib")):
     if p not in sys.path:
-        sys.path.insert(0, p)
+        if _WIN:
+            sys.path.insert(0, p)
+        else:
+            sys.path.append(p)
 
-import psutil  # noqa: E402
+try:
+    import psutil  # noqa: E402
+except ImportError:
+    sys.exit("psutil is required — start via ./llm_monitor.sh --ascii "
+             "(or: pip install psutil)")
 import pynvml  # noqa: E402
 from rich.console import Console, Group
 from rich.live import Live

@@ -1,4 +1,4 @@
-# LLM Monitor v7 — web dashboard + ASCII version
+# LLM Monitor v7.1 — web dashboard + ASCII version (Windows + Linux)
 
 *vibed by maciej@gmx.net*
 
@@ -96,6 +96,31 @@ the port. The STOP button still shuts an instance down cleanly.
   `--disk-max <MB/s>` (disk capacity for % bars, default 7000),
   `--cpu-ppt <W>` / `--cpu-idle <W>` (CPU power estimate model),
   `--no-browser`.
+
+## Linux
+
+The monitor runs on Linux too (Python 3.9+, no admin rights needed):
+
+```bash
+./llm_monitor.sh           # web dashboard  (http://localhost:8765)
+./llm_monitor.sh --ascii   # ASCII terminal GUI
+```
+
+On first run the script creates a local `.venv` and installs `psutil` —
+the only dependency with a compiled part (`rich` + `pynvml` are bundled).
+
+What works and what degrades compared to Windows:
+
+| source | Linux status |
+|---|---|
+| CPU / RAM / disk / processes | ✅ full (psutil) |
+| NVIDIA GPU load, VRAM, PCIe, power | ✅ full via NVML (NVIDIA driver required) |
+| AMD / Intel GPU | ⚠️ N/A — the PDH counters are Windows-only |
+| real DRAM bandwidth | ⚠️ only with AMD uProf for Linux (`AMDuProfPcm` on PATH, or `AMDPROF_PCM=/path/to/binary`); otherwise `(est.)` |
+| real CPU package power | ❌ `(est.)` — HWiNFO Shared Memory is Windows-only |
+
+Works under WSL2 as well — the dashboard is reachable from the Windows
+browser at `http://localhost:8765`.
 
 ## Files
 

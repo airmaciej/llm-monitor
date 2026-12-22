@@ -2,5 +2,8 @@
 __pycache__/
 *.pyc
 
+# local virtualenv (Linux bootstrap)
+.venv/
+
 # build artifacts
 *.zip

@@ -65,10 +65,10 @@ def kill_older_instances() -> list[int]:
             if not cmd:
                 continue
             low = cmd.lower()
-            # the embeddable python lives under %LOCALAPPDATA%\llm_monitor\...
-            # and the script path contains the llm_monitorN folder name
+            # the script path contains the monitor folder name — either
+            # llm_monitorN (Windows) or llm-monitor (a Linux clone)
             if ("app.py" in low or "ascii_app.py" in low) \
-                    and "llm_monitor" in low:
+                    and ("llm_monitor" in low or "llm-monitor" in low):
                 ct = p.info.get("create_time") or 0
                 if ct < my_start:
                     p.kill()
