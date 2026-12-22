@@ -1,0 +1,26 @@
+Bundled third-party components
+==============================
+
+This project bundles the following libraries in lib/ so the monitor runs
+on the plain embeddable Python with no pip installs. Their licenses are
+retained by their respective authors:
+
+* psutil — BSD-3-Clause
+  Copyright (c) 2009 Giampaolo Rodola'
+  https://github.com/giampaolo/psutil
+
+* pynvml.py — BSD-3-Clause
+  Copyright (c) 2011-2025 NVIDIA Corporation
+  Python bindings for NVIDIA Management Library (NVML)
+  https://developer.nvidia.com/nvidia-management-library-nvml
+
+* rich — MIT License
+  Copyright (c) 2020 Will McGugan
+  https://github.com/Textualize/rich
+
+Optional runtime dependencies (NOT bundled, auto-detected):
+
+* AMDuProfPcm (part of AMD uProf, AMD) — used only if installed, for real
+  DRAM bandwidth on AMD Ryzen. https://developer.amd.com/amesd/tools/
+* HWiNFO (Martin Malý) — used only if installed and running, for real CPU
+  package power via its Shared Memory interface. https://www.hwinfo.com

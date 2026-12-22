@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM Monitor v7</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --border:#30363d; --fg:#c9d1d9;
+    --dim:#6e7681; --green:#3fb950; --yellow:#d29922; --blue:#58a6ff;
+    --cyan:#39c5cf; --magenta:#bc8cff; --red:#f85149; --orange:#ffa657;
+  }
+  *{box-sizing:border-box}
+  body{margin:0 auto;padding:16px;max-width:900px;background:var(--bg);
+       color:var(--fg);font:14px/1.45 Consolas,Menlo,monospace;
+       font-variant-numeric:tabular-nums}
+  h2{font-size:13px;margin:0 0 10px;color:var(--dim);font-weight:600}
+  .panel{background:var(--panel);border:1px solid var(--border);
+         border-radius:8px;padding:14px;margin-bottom:14px}
+  .toolbar{display:flex;align-items:center;justify-content:space-between;
+           gap:8px;padding:0 4px 10px}
+  .toolbar .ver{font-size:12px;color:var(--dim);white-space:nowrap}
+  #stop{font:12px Consolas,Menlo,monospace;color:var(--red);
+        background:transparent;border:1px solid var(--red);border-radius:6px;
+        padding:4px 14px;cursor:pointer;white-space:nowrap}
+  #stop:hover{background:rgba(248,81,73,.15)}
+  #stop:disabled{color:var(--dim);border-color:var(--border);cursor:default}
+  #stopped{display:none;text-align:center;color:var(--dim);font-size:14px}
+  header{padding:4px 6px 14px;font-size:15px}
+  table.head{table-layout:fixed;width:auto}
+  table.head col.c0{width:44px} table.head col.c1{width:56px}
+  table.head col.c2{width:58px} table.head col.c3{width:56px}
+  table.head col.c4{width:132px} table.head col.c5{width:150px}
+  table.head td{padding:2px 0;border:none;white-space:nowrap;overflow:hidden;
+       text-overflow:ellipsis}
+  table.head td:nth-child(3){padding-left:22px}  /* gap: load% | RAM/VRAM */
+  table.head td:nth-child(5){padding-left:10px}  /* gap: % | (GiB) */
+  table.head td:nth-child(6){padding-left:22px}  /* gap: (GiB) | power */
+  table.head td.num{text-align:right}
+  table.head td.dim{text-align:right}
+  header b{color:#fff}
+  .green{color:var(--green)} .yellow{color:var(--yellow)} .blue{color:var(--blue)}
+  .cyan{color:var(--cyan)} .magenta{color:var(--magenta)} .red{color:var(--red)}
+  .orange{color:var(--orange)} .dim{color:var(--dim)}
+
+  /* ---- tables (fixed layout: columns never resize) ---- */
+  table{border-collapse:collapse;width:100%;table-layout:fixed}
+  th{color:var(--dim);font-weight:600;text-align:left;padding:4px 10px;
+     border-bottom:1px solid var(--border);font-size:12px}
+  td{padding:4px 10px;border-bottom:1px solid #21262d;white-space:nowrap;
+     overflow:hidden;text-overflow:ellipsis}
+  td.num{text-align:right}
+  .dot{font-size:11px}
+  #branches col.b0{width:26px} #branches col.b1{width:140px}
+  #branches col.b3{width:104px} #branches col.b4{width:196px}
+  #branches col.b5{width:70px}
+  .bar{display:inline-block;width:176px;height:10px;background:#21262d;
+       border-radius:3px;overflow:hidden;vertical-align:middle}
+  .bar>i{display:block;height:100%}
+  .legend div{margin:2px 0}
+  .warn{color:var(--yellow);font-size:12px;margin:8px 4px 0}
+  .credit{margin:22px 0 8px;text-align:center;font-size:13px;color:#8b949e}
+  .credit a{color:#58a6ff;text-decoration:none;font-weight:600}
+  .credit a:hover{text-decoration:underline}
+
+  /* ---- phone layout: no horizontal scrolling ---- */
+  @media (max-width:640px){
+    body{padding:8px}
+    .panel{padding:10px}
+    header{font-size:12.5px;padding:0 2px 10px}
+    table.head col.c0{width:34px} table.head col.c1{width:48px}
+    table.head col.c2{width:42px} table.head col.c3{width:48px}
+    table.head col.c4{width:96px} table.head col.c5{width:104px}
+    table.head td{padding:2px 0}
+    table.head td:nth-child(3){padding-left:12px}
+    table.head td:nth-child(5){padding-left:6px}
+    table.head td:nth-child(6){padding-left:12px}
+    td,th{padding:3px 5px}
+    #branches col.b1{width:106px}
+    #branches col.b3{width:82px} #branches col.b4{width:88px}
+    #branches col.b5{width:56px}
+    .bar{width:72px}
+    .legend{font-size:12px}
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <span class="ver" id="ver">llm_monitor v7</span>
+  <button id="stop" title="stop the monitor on this PC">■ STOP monitor</button>
+</div>
+
+<header>
+  <table class="head">
+    <colgroup><col class="c0"><col class="c1"><col class="c2"><col class="c3">
+      <col class="c4"><col class="c5"></colgroup>
+    <tbody id="head-rows"></tbody>
+  </table>
+</header>
+
+<div class="warn" id="warn" style="display:none"></div>
+
+<section class="panel">
+  <h2>communication branches &nbsp;(● active / ○ idle)</h2>
+  <table id="branch-table">
+    <colgroup><col class="b0"><col class="b1">
+      <col class="b3"><col class="b4"><col class="b5"></colgroup>
+    <thead><tr><th></th><th>branch</th>
+      <th style="text-align:right">value</th><th>% of link</th>
+      <th style="text-align:right"></th></tr></thead>
+    <tbody id="branches"></tbody>
+  </table>
+</section>
+
+<section class="panel">
+  <h2>disks</h2>
+  <table>
+    <colgroup><col><col style="width:22%"><col style="width:22%"></colgroup>
+    <thead><tr><th>disk</th><th style="text-align:right">read</th>
+      <th style="text-align:right">write</th></tr></thead>
+    <tbody id="disks"></tbody>
+  </table>
+</section>
+
+<section class="panel legend">
+  <h2>legend</h2>
+  <div><span class="green">SSD → RAM</span>&nbsp; read from disk — loading model weights into RAM</div>
+  <div><span class="yellow">RAM → SSD</span>&nbsp; write to disk — checkpoint, session, swap</div>
+  <div><span class="blue">RAM → GPU<i>n</i></span>&nbsp; upload to VRAM over PCIe — typical with CPU-offload</div>
+  <div><span class="cyan">GPU<i>n</i> → RAM</span>&nbsp; download from VRAM — tokens/results back to host</div>
+  <div><span class="magenta">DRAM R+W</span>&nbsp; total traffic through the memory controller (decimal GB/s, uProf)</div>
+  <div><span class="orange">CPU compute</span>&nbsp; CPU load &nbsp;(power: real via HWiNFO Shared Memory when available, else estimate)</div>
+  <div><span class="red">GPU<i>n</i> compute</span>&nbsp; GPU compute-unit load &nbsp;(power: NVIDIA real via NVML; AMD/Intel n/a)</div>
+  <div class="dim">●/○: branch active/idle · bar max = 100% of link</div>
+  <div class="dim">* DRAM estimated when AMDuProfPcm is unavailable · non-NVIDIA GPU (AMD/Intel): load + VRAM via Windows counters, PCIe/power have no source (N/A)</div>
+</section>
+
+<footer class="credit">vibed by <a href="mailto:maciej@gmx.net">maciej@gmx.net</a></footer>
+
+<div class="panel" id="stopped">
+  monitor stopped — you can close this tab.<br>
+  <span class="dim">restart: right-click llm_monitor.ps1 → Run with PowerShell</span>
+</div>
+
+<script>
+const COLORS = {green:"#3fb950", yellow:"#d29922", blue:"#58a6ff",
+                cyan:"#39c5cf", magenta:"#bc8cff", red:"#f85149",
+                orange:"#ffa657", dim:"#6e7681"};
+
+function rate(b){                       // human rate (binary units)
+  const a = Math.abs(b);
+  if (a < 1000) return b.toFixed(0)+" B/s";
+  if (a < 1024**2) return (b/1024).toFixed(1)+" KB/s";
+  if (a < 1024**3) return (b/1024**2).toFixed(1)+" MB/s";
+  return (b/1024**3).toFixed(2)+" GB/s";
+}
+function rateDec(b){                    // decimal units (memory convention)
+  const a = Math.abs(b);
+  if (a < 1e3) return b.toFixed(0)+" B/s";
+  if (a < 1e6) return (b/1e3).toFixed(1)+" kB/s";
+  if (a < 1e9) return (b/1e6).toFixed(1)+" MB/s";
+  return (b/1e9).toFixed(2)+" GB/s";
+}
+const $ = id => document.getElementById(id);
+
+/* ---------- branch table (rows rebuilt only when GPU count changes) -------
+   Row order MUST match the setBranch call order in tick():
+   SSD→RAM, RAM→SSD, [RAM→GPUn, GPUn→RAM] per device, DRAM R+W,
+   CPU compute, [GPUn compute] per device.                              */
+const ROW_DEFS = [
+  ["SSD → RAM","read — model weights from disk","green"],
+  ["RAM → SSD","write — checkpoint / swap","yellow"],
+];
+let branchEls = [];
+function buildBranches(devices){
+  const tb = $("branches");
+  tb.innerHTML = "";
+  branchEls = [];
+  const multi = devices.length > 1;
+  const defs = ROW_DEFS.slice();
+  devices.forEach((d,i)=>{
+    const s = multi ? String(i) : "";
+    defs.push([`RAM → GPU${s}`,"PCIe rx — upload to VRAM","blue"]);
+    defs.push([`GPU${s} → RAM`,"PCIe tx — download from VRAM","cyan"]);
+  });
+  defs.push(["DRAM R+W","memory controller","magenta"]);
+  defs.push(["CPU compute","CPU cores","orange"]);
+  devices.forEach((d,i)=>{
+    const s = multi ? String(i) : "";
+    defs.push([`GPU${s} compute`,"GPU cores","red"]);
+  });
+  for (const [name,desc,color] of defs){
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td class="dot" style="color:${COLORS.dim}">○</td>`+
+      `<td style="color:${COLORS.dim}"><b>${name}</b></td>`+
+      `<td class="num" style="color:${COLORS.dim}">—</td>`+
+      `<td><span class="bar"><i style="width:0%;background:${COLORS[color]}"></i></span></td>`+
+      `<td class="num" style="color:${COLORS.dim}">0.0%</td>`;
+    tb.appendChild(tr);
+    branchEls.push({tr, color});
+  }
+}
+
+function setBranch(i, val, max, active, valText){
+  const r = branchEls[i]; if (!r) return;
+  const c = COLORS[r.color];
+  const frac = max ? Math.min(val/max, 1) : 0;
+  const [dot,name,v,bar,pct] = r.tr.children;
+  dot.textContent = active ? "●" : "○";
+  dot.style.color = active ? c : COLORS.dim;
+  name.style.color = active ? c : COLORS.dim;
+  v.textContent = valText; v.style.color = active ? c : COLORS.dim;
+  bar.firstElementChild.style.width = (frac*100).toFixed(1)+"%";
+  bar.firstElementChild.style.background =
+      frac < .6 ? c : frac < .85 ? COLORS.yellow : COLORS.red;
+  pct.textContent = max
+      ? (frac*100).toFixed(1).padStart(5)+"%"+(val/max>1?"+":"")
+      : "";
+  pct.style.color = active ? c : COLORS.dim;
+}
+
+/* ---------- header (fixed columns: name | % | name | % | (vals) | power) --- */
+let headEls = null;
+function buildHead(nGpu){
+  const tb = $("head-rows");
+  tb.innerHTML = "";
+  const mk = () => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = "<td><b></b></td><td class='num'></td><td><b></b></td>"+
+                   "<td class='num'></td><td class='dim'></td>"+
+                   "<td class='dim' style='text-align:right'></td>";
+    tb.appendChild(tr);
+    return tr.children;
+  };
+  headEls = {cpu: mk(), gpus: []};
+  headEls.cpu[0].textContent = "CPU";
+  headEls.cpu[2].textContent = "RAM";
+  const multi = nGpu > 1;
+  for (let i = 0; i < nGpu; i++){
+    headEls.gpus.push(mk());
+    headEls.gpus[i][0].textContent = "GPU" + (multi ? i : "");
+    headEls.gpus[i][2].textContent = "VRAM" + (multi ? i : "");
+  }
+}
+function pwrText(w, est){
+  return w==null ? "P N/A" : `P ${w.toFixed(1)} W` + (est ? " (est.)" : "");
+}
+
+/* ---------- disks ---------- */
+let diskRows = null;
+function renderDisks(disks){
+  const tb = $("disks");
+  if (!diskRows){
+    diskRows = disks.map(()=>{ const tr=document.createElement("tr");
+      tr.innerHTML = "<td></td><td class='num'></td><td class='num'></td>";
+      tb.appendChild(tr); return tr; });
+  }
+  disks.forEach((d,i)=>{
+    const [n,r,w] = diskRows[i].children;
+    const on = d.read>1e6 || d.write>1e6;
+    n.textContent = d.name; n.style.color = on ? "#c9d1d9" : COLORS.dim;
+    r.textContent = rate(d.read); r.style.color = d.read>1e6 ? COLORS.green : COLORS.dim;
+    w.textContent = rate(d.write); w.style.color = d.write>1e6 ? COLORS.yellow : COLORS.dim;
+  });
+}
+
+/* ---------- main loop ---------- */
+let busy = false, stopped = false, devCount = -1;
+async function tick(){
+  if (busy || stopped) return;
+  busy = true;
+  try{
+    const s = await (await fetch("/api/sample")).json();
+    if (s.version) $("ver").textContent = "llm_monitor " + s.version;
+    const devs = s.devices || [];
+    const dramReal = s.dram_r != null;
+    const dramTot = dramReal ? s.dram_r + (s.dram_w||0) : s.dram_est;
+    const dramFrac = dramTot / s.peak;
+
+    if (devs.length !== devCount){
+      buildBranches(devs); buildHead(Math.max(devs.length,1));
+      devCount = devs.length;
+    }
+
+    const hc = headEls.cpu;
+    hc[1].textContent = s.cpu_pct.toFixed(1).padStart(5)+"%";
+    hc[3].textContent = (s.ram_pct*100).toFixed(1).padStart(5)+"%";
+    hc[4].textContent = `(${(s.ram_used/2**30).toFixed(0)}/${(s.ram_total/2**30).toFixed(0)} GiB)`;
+    hc[5].textContent = pwrText(s.cpu_pwr, s.cpu_pwr_est !== false);
+
+    headEls.gpus.forEach((el,i)=>{
+      const d = devs[i];
+      el[1].textContent = !d || d.pct==null ? "N/A" : (d.pct*100).toFixed(1).padStart(5)+"%";
+      el[3].textContent = !d || d.vram_used==null ? "N/A"
+          : !d.vram_total ? "—"
+          : (d.vram_used/d.vram_total*100).toFixed(1).padStart(5)+"%";
+      el[4].textContent = !d || d.vram_used==null ? "N/A"
+          : !d.vram_total ? `(${(d.vram_used/2**30).toFixed(1)} GiB)`
+          : `(${(d.vram_used/2**30).toFixed(1)}/${(d.vram_total/2**30).toFixed(1)} GiB)`;
+      el[5].textContent = !d ? "P N/A" : pwrText(d.pwr, false);
+      el[5].style.color = d && d.pwr!=null ? "#c9d1d9" : COLORS.dim;
+    });
+
+    /* branch values — order MUST match buildBranches row order */
+    let bi = 0;
+    setBranch(bi++, s.disk_read, s.disk_max, s.disk_read>1e6, rate(s.disk_read));
+    setBranch(bi++, s.disk_write, s.disk_max, s.disk_write>1e6, rate(s.disk_write));
+    devs.forEach(d=>{
+      setBranch(bi++, d.rx||0, d.cap||null, d.rx!=null&&d.rx>1e7,
+                d.rx==null?"N/A":rate(d.rx));
+      setBranch(bi++, d.tx||0, d.cap||null, d.tx!=null&&d.tx>1e7,
+                d.tx==null?"N/A":rate(d.tx));
+    });
+    setBranch(bi++, dramTot, s.peak, dramFrac>.15,
+              rateDec(dramTot)+(dramReal?"":" (est.)"));
+    setBranch(bi++, s.cpu_pct, 100, s.cpu_pct>5, s.cpu_pct.toFixed(1)+"%");
+    devs.forEach(d=>{
+      setBranch(bi++, d.pct||0, 1, d.pct!=null&&d.pct>.05,
+                d.pct==null?"N/A":(d.pct*100).toFixed(1)+"%");
+    });
+
+    renderDisks(s.disks);
+
+    const warns = [];
+    if (!dramReal) warns.push("* DRAM estimated — AMDuProfPcm unavailable "+
+      "(another client holding the counters? If this persists, restart the "+
+      "'AMD uProf Driver Load Service' service as admin, or reboot)");
+    if (devs.length === 0) warns.push("No GPU detected (NVIDIA via NVML, "+
+      "AMD/Intel via Windows counters) — GPU sections show N/A.");
+    if (devs.some(d=>d.cap==null)) warns.push("Non-NVIDIA GPU: PCIe throughput "+
+      "and power have no Windows counter source (shown N/A).");
+    const warn = $("warn");
+    warn.style.display = warns.length ? "block" : "none";
+    warn.textContent = warns.join("  ·  ");
+  }catch(e){ /* server restarting — try again next tick */ }
+  busy = false;
+}
+
+$("stop").addEventListener("click", async () => {
+  stopped = true;
+  try { await fetch("/api/stop"); } catch (e) {}
+  const st = $("stop");
+  st.disabled = true; st.textContent = "stopped";
+  document.querySelectorAll("section.panel").forEach(p => p.style.display = "none");
+  $("stopped").style.display = "block";
+});
+
+setInterval(tick, 1000); tick();
+</script>
+</body>
+</html>
