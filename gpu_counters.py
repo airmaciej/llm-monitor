@@ -191,6 +191,9 @@ def video_controllers():
 
     AdapterRAM is a uint32 and wraps above 4 GiB; values that look wrapped
     or zero are reported as None (unknown).
+
+    Returns None when the WMI lookup itself failed — callers must treat
+    that as "retry later", distinct from an empty list ("no controllers").
     """
     out = []
     try:
@@ -216,7 +219,7 @@ def video_controllers():
                 ram = None
             out.append((name, ram))
     except Exception:
-        pass
+        return None
     return out
 
 
@@ -250,26 +253,34 @@ def collect(nvml_devices, cg, state):
             state["nvml_luids"].add(key)
 
     # ---- naming: zip unnamed non-NVIDIA LUIDs with WMI video controllers ----
+    # The GPU Engine counters enumerate EVERY WDDM adapter, including
+    # software/mirror ones (e.g. the Microsoft Basic Render Driver) that are
+    # not real GPUs. A LUID is only shown when WMI confirms a matching
+    # display controller; otherwise it is rejected for good, so a phantom
+    # row can never appear (and stick) next to the real devices.
+    rejected = state.setdefault("rejected_luids", set())
     unnamed = [k for k in sorted(cg.seen_luids)
-               if k not in state["nvml_luids"] and not cg.has_name(k)]
+               if k not in state["nvml_luids"] and not cg.has_name(k)
+               and k not in rejected]
     if unnamed and cg_data and time.monotonic() - state.get("named_at", 0.0) > 5.0:
         state["named_at"] = time.monotonic()
-        try:
-            vids = [(n, r) for (n, r) in video_controllers()
+        all_vids = video_controllers()
+        if all_vids is not None:      # None = WMI lookup failed; retry next tick
+            vids = [(n, r) for (n, r) in all_vids
                     if not any(p in n.lower() for p in _SKIP_NAME_PARTS)]
             for i, key in enumerate(unnamed):
                 if i < len(vids):
                     cg.remember_names({key: vids[i][0]})
                     state["vram_totals"].setdefault(key, vids[i][1])
                 else:
-                    cg.remember_names({key: "GPU adapter %d" % i})
-        except Exception:
-            pass
+                    rejected.add(key)   # software/mirror adapter — not a GPU
 
     extra = []
     for key in sorted(cg.seen_luids):
-        if key in state["nvml_luids"]:
+        if key in state["nvml_luids"] or key in rejected:
             continue
+        if not cg.has_name(key):
+            continue            # WMI naming still pending — show it next tick
         d = cg_data.get(key)
         if d is not None:
             extra.append({"name": cg.name_for(key),
