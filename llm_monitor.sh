@@ -31,22 +31,62 @@ if [ -z "$PY" ]; then
 fi
 
 VENV=".venv"
-if [ ! -x "$VENV/bin/python" ]; then
-    echo "First run: creating local virtualenv (.venv)..."
-    if ! "$PY" -m venv "$VENV" 2>/dev/null; then
-        echo "ERROR: venv creation failed. On Debian/Ubuntu:" >&2
-        echo "         sudo apt install python3-venv" >&2
+RUNPY=""
+
+# A venv is only reusable when it has BOTH a working python and pip. An
+# interrupted `python3 -m venv` (e.g. missing ensurepip on a fresh Debian)
+# can leave .venv/bin/python behind without pip — such a venv is removed
+# and recreated instead of being reused.
+venv_healthy() {
+    [ -x "$VENV/bin/python" ] && "$VENV/bin/python" -m pip --version >/dev/null 2>&1
+}
+
+if venv_healthy; then
+    RUNPY="$VENV/bin/python"                    # healthy venv — reuse it
+else
+    if [ -d "$VENV" ]; then
+        echo "Removing incomplete/broken $VENV ..."
+        rm -rf "$VENV"
+    fi
+    echo "First run: creating local virtualenv ($VENV)..."
+    venv_made=0
+    if "$PY" -m venv "$VENV" 2>/dev/null && venv_healthy; then
+        venv_made=1
+    fi
+    if [ "$venv_made" = "1" ]; then
+        RUNPY="$VENV/bin/python"
+        if ! "$RUNPY" -c "import psutil" 2>/dev/null; then
+            echo "First run: installing psutil (one-time)..."
+            if ! "$RUNPY" -m pip install --quiet --disable-pip-version-check psutil; then
+                echo "ERROR: could not install psutil into $VENV — check your internet connection." >&2
+                exit 1
+            fi
+        fi
+    elif "$PY" -c "import psutil" 2>/dev/null; then
+        RUNPY="$PY"                             # system psutil — no venv needed
+        echo "Using system $PY with psutil (no virtualenv)."
+    else
+        cat >&2 <<'EOF'
+ERROR: could not create a working virtualenv (.venv).
+
+Option 1 — venv support, then run this script again:
+  Debian/Ubuntu:  sudo apt install python3-venv
+  Fedora:         sudo dnf install python3-pip
+  Arch:           sudo pacman -S python-pip
+
+Option 2 — system-wide psutil (no venv needed), then run again:
+  Debian/Ubuntu:  sudo apt install python3-psutil
+  Fedora:         sudo dnf install python3-psutil
+  Arch:           sudo pacman -S python-psutil
+
+(Or create the venv yourself:  python3 -m venv .venv)
+EOF
         exit 1
     fi
 fi
 
-if ! "$VENV/bin/python" -c "import psutil" 2>/dev/null; then
-    echo "First run: installing psutil (one-time)..."
-    "$VENV/bin/pip" install --quiet --disable-pip-version-check psutil
-fi
-
 if [ "$MODE" = "ascii" ]; then
-    exec "$VENV/bin/python" ascii_app.py "$@"
+    exec "$RUNPY" ascii_app.py "$@"
 else
-    exec "$VENV/bin/python" app.py "$@"
+    exec "$RUNPY" app.py "$@"
 fi
