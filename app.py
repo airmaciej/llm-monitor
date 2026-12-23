@@ -100,7 +100,7 @@ def pcie_capacity_bps(handle) -> float:
 
 
 class Sampler:
-    VERSION = "v7.1"
+    VERSION = "v7.2"
 
     def __init__(self, peak_bps: float, disk_max_bps: float,
                  cpu_ppt: float = 142.0, cpu_idle: float = 25.0):
@@ -286,6 +286,7 @@ class Sampler:
         return {
             "ts": now,
             "version": self.VERSION,
+            "win": _WIN,
             "cpu_pct": cpu_pct,
             "cpu_pwr": cpu_pwr,
             "cpu_pwr_est": cpu_pwr_est,

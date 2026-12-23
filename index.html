@@ -323,13 +323,14 @@ async function tick(){
     renderDisks(s.disks);
 
     const warns = [];
-    if (!dramReal) warns.push("* DRAM estimated — AMDuProfPcm unavailable "+
-      "(another client holding the counters? If this persists, restart the "+
-      "'AMD uProf Driver Load Service' service as admin, or reboot)");
-    if (devs.length === 0) warns.push("No GPU detected (NVIDIA via NVML, "+
-      "AMD/Intel via Windows counters) — GPU sections show N/A.");
+    if (!dramReal) warns.push(s.win
+      ? "* DRAM estimated — AMDuProfPcm unavailable (another client holding the counters? If this persists, restart the 'AMD uProf Driver Load Service' service as admin, or reboot)"
+      : "* DRAM estimated — AMDuProfPcm unavailable (install AMD uProf for Linux and put AMDuProfPcm on PATH, or set AMDPROF_PCM=/path/to/binary)");
+    if (devs.length === 0) warns.push("No GPU detected (NVIDIA via NVML"+
+      (s.win ? ", AMD/Intel via Windows counters" : " — AMD/Intel counters are Windows-only")+
+      ") — GPU sections show N/A.");
     if (devs.some(d=>d.cap==null)) warns.push("Non-NVIDIA GPU: PCIe throughput "+
-      "and power have no Windows counter source (shown N/A).");
+      "and power have no counter source on this OS (shown N/A).");
     const warn = $("warn");
     warn.style.display = warns.length ? "block" : "none";
     warn.textContent = warns.join("  ·  ");

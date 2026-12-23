@@ -28,7 +28,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v7.1"
+VERSION = "v7.2"
 # Windows: bundled lib/ first; Linux: venv psutil wins, lib/ appended last
 # (the bundled psutil binary is Windows-only; rich/pynvml are pure Python).
 _WIN = sys.platform == "win32"
@@ -536,7 +536,7 @@ def render(s: dict) -> Group:
         ("  magenta", "magenta"), (" DRAM R+W  ", "dim"),
         ("total traffic through the memory controller (decimal GB/s)\n", "dim"),
         ("  orange ", "orange1"), ("CPU compute  ", "dim"),
-        ("CPU load (power: estimate — no AM4 socket-power driver)\n", "dim"),
+        ("CPU load (power: real via HWiNFO on Windows, estimate elsewhere)\n", "dim"),
         ("  red    ", "red"), ("GPU(n) compute  ", "dim"),
         ("GPU compute-unit load (power: NVIDIA real via NVML, "
          "AMD/Intel n/a)\n", "dim"),
@@ -548,13 +548,20 @@ def render(s: dict) -> Group:
 
     warn = Text()
     if not dram_real:
-        warn.append("* DRAM estimated — AMDuProfPcm unavailable (another client "
-                    "holding the counters? If this persists, restart the "
-                    "'AMD uProf Driver Load Service' service as admin, or "
-                    "reboot)\n", style="yellow")
+        if _WIN:
+            warn.append("* DRAM estimated — AMDuProfPcm unavailable (another "
+                        "client holding the counters? If this persists, "
+                        "restart the 'AMD uProf Driver Load Service' service "
+                        "as admin, or reboot)\n", style="yellow")
+        else:
+            warn.append("* DRAM estimated — AMDuProfPcm unavailable (install "
+                        "AMD uProf for Linux and put AMDuProfPcm on PATH, "
+                        "or set AMDPROF_PCM=/path/to/binary)\n",
+                        style="yellow")
     if not devs:
-        warn.append("No GPU detected (NVIDIA via NVML, AMD/Intel via "
-                    "Windows counters) — GPU sections show N/A.\n",
+        gpu_src = ("NVIDIA via NVML, AMD/Intel via Windows counters" if _WIN
+                   else "NVIDIA via NVML — AMD/Intel counters are Windows-only")
+        warn.append("No GPU detected (%s) — GPU sections show N/A.\n" % gpu_src,
                     style="yellow")
 
     body = [

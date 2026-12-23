@@ -1,4 +1,4 @@
-# LLM Monitor v7.1 — web dashboard + ASCII version (Windows + Linux)
+# LLM Monitor v7.2 — web dashboard + ASCII version (Windows + Linux)
 
 *vibed by maciej@gmx.net*
 
