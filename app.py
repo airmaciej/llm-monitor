@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-llm_monitor v6 — web dashboard for LLM communication monitoring.
+llm_monitor v7.1 — web dashboard for LLM communication monitoring.
 Author: maciej@gmx.net
 
 Runs on the portable "embeddable" Python downloaded by llm_monitor.ps1

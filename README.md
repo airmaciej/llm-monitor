@@ -106,6 +106,9 @@ The monitor runs on Linux too (Python 3.9+, no admin rights needed):
 ./llm_monitor.sh --ascii   # ASCII terminal GUI
 ```
 
+If your archive extractor drops the executable bit:
+`chmod +x llm_monitor.sh` — or just run `bash llm_monitor.sh`.
+
 On first run the script creates a local `.venv` and installs `psutil` —
 the only dependency with a compiled part (`rich` + `pynvml` are bundled).
 
