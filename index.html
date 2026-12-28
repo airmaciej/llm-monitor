@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LLM Monitor v7</title>
+<title>LLM Monitor</title>
 <style>
   :root{
     --bg:#0d1117; --panel:#161b22; --border:#30363d; --fg:#c9d1d9;
@@ -51,10 +51,16 @@
      overflow:hidden;text-overflow:ellipsis}
   td.num{text-align:right}
   .dot{font-size:11px}
-  #branches col.b0{width:26px} #branches col.b1{width:140px}
-  #branches col.b3{width:104px} #branches col.b4{width:196px}
-  #branches col.b5{width:70px}
-  .bar{display:inline-block;width:176px;height:10px;background:#21262d;
+  #branch-table col.b0{width:16px} #branch-table col.b1{width:122px}
+  #branch-table col.b2{width:146px} #branch-table col.b3{width:32px}
+  /* col.b4 (% of link) has no width — it absorbs all leftover space,
+     so the 100% bar always fills the whole empty area */
+  #branch-table col.b5{width:74px}
+  #branches td.dot{padding:4px 3px;text-align:center}
+  #branches td.val{padding:4px 6px}
+  #branches td.spark{padding:4px 6px}
+  canvas.spark{display:block}
+  .bar{display:block;width:100%;height:10px;background:#21262d;
        border-radius:3px;overflow:hidden;vertical-align:middle}
   .bar>i{display:block;height:100%}
   .legend div{margin:2px 0}
@@ -76,10 +82,9 @@
     table.head td:nth-child(5){padding-left:6px}
     table.head td:nth-child(6){padding-left:12px}
     td,th{padding:3px 5px}
-    #branches col.b1{width:106px}
-    #branches col.b3{width:82px} #branches col.b4{width:88px}
-    #branches col.b5{width:56px}
-    .bar{width:72px}
+    #branch-table col.b1{width:96px} #branch-table col.b2{width:88px}
+    #branch-table col.b3{width:32px}
+    #branch-table col.b5{width:62px}
     .legend{font-size:12px}
   }
 </style>
@@ -104,10 +109,11 @@
 <section class="panel">
   <h2>communication branches &nbsp;(● active / ○ idle)</h2>
   <table id="branch-table">
-    <colgroup><col class="b0"><col class="b1">
+    <colgroup><col class="b0"><col class="b1"><col class="b2">
       <col class="b3"><col class="b4"><col class="b5"></colgroup>
     <thead><tr><th></th><th>branch</th>
-      <th style="text-align:right">value</th><th>% of link</th>
+      <th style="text-align:right">value</th>
+      <th title="last 10 samples"></th><th>% of link</th>
       <th style="text-align:right"></th></tr></thead>
     <tbody id="branches"></tbody>
   </table>
@@ -132,7 +138,7 @@
   <div><span class="magenta">DRAM R+W</span>&nbsp; total traffic through the memory controller (decimal GB/s, uProf)</div>
   <div><span class="orange">CPU compute</span>&nbsp; CPU load &nbsp;(power: real via HWiNFO Shared Memory when available, else estimate)</div>
   <div><span class="red">GPU<i>n</i> compute</span>&nbsp; GPU compute-unit load &nbsp;(power: NVIDIA real via NVML; AMD/Intel n/a)</div>
-  <div class="dim">●/○: branch active/idle · bar max = 100% of link</div>
+  <div class="dim">●/○: branch active/idle · bar max = 100% of link · mini-plot: last 10 samples, newest at right</div>
   <div class="dim">* DRAM estimated when AMDuProfPcm is unavailable · non-NVIDIA GPU (AMD/Intel): load + VRAM via Windows counters, PCIe/power have no source (N/A)</div>
 </section>
 
@@ -147,6 +153,10 @@
 const COLORS = {green:"#3fb950", yellow:"#d29922", blue:"#58a6ff",
                 cyan:"#39c5cf", magenta:"#bc8cff", red:"#f85149",
                 orange:"#ffa657", dim:"#6e7681"};
+
+/* mini trend plot: last SPARK_N samples, SPARK_PW px wide each,
+   SPARK_PH px tall — crisp on any devicePixelRatio (phone/HiDPI) */
+const SPARK_N = 10, SPARK_PW = 2, SPARK_PH = 12;
 
 function rate(b){                       // human rate (binary units)
   const a = Math.abs(b);
@@ -194,11 +204,36 @@ function buildBranches(devices){
     const tr = document.createElement("tr");
     tr.innerHTML = `<td class="dot" style="color:${COLORS.dim}">○</td>`+
       `<td style="color:${COLORS.dim}"><b>${name}</b></td>`+
-      `<td class="num" style="color:${COLORS.dim}">—</td>`+
+      `<td class="num val" style="color:${COLORS.dim}">—</td>`+
+      `<td class="spark"><canvas class="spark"></canvas></td>`+
       `<td><span class="bar"><i style="width:0%;background:${COLORS[color]}"></i></span></td>`+
       `<td class="num" style="color:${COLORS.dim}">0.0%</td>`;
     tb.appendChild(tr);
-    branchEls.push({tr, color});
+    const cv = tr.children[3].firstChild;
+    const dpr = window.devicePixelRatio || 1;
+    cv.width  = Math.round(SPARK_N*SPARK_PW*dpr);
+    cv.height = Math.round(SPARK_PH*dpr);
+    cv.style.width  = (SPARK_N*SPARK_PW)+"px";
+    cv.style.height = SPARK_PH+"px";
+    const ctx = cv.getContext("2d");
+    ctx.scale(dpr, dpr);
+    branchEls.push({tr, color, hist: [], ctx});
+  }
+}
+
+function drawSpark(r){
+  const ctx = r.ctx; if (!ctx) return;
+  const W = SPARK_N*SPARK_PW, H = SPARK_PH;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "rgba(110,118,129,.35)";        // faint baseline
+  ctx.fillRect(0, H-1, W, 1);
+  const n = r.hist.length, x0 = W - n*SPARK_PW;   // newest at the right
+  ctx.fillStyle = COLORS[r.color];
+  for (let k = 0; k < n; k++){
+    const f = r.hist[k];
+    if (f <= 0) continue;
+    const h = Math.max(1, Math.round(f*(H-1)));
+    ctx.fillRect(x0 + k*SPARK_PW, H-1-h, SPARK_PW, h);
   }
 }
 
@@ -206,18 +241,23 @@ function setBranch(i, val, max, active, valText){
   const r = branchEls[i]; if (!r) return;
   const c = COLORS[r.color];
   const frac = max ? Math.min(val/max, 1) : 0;
-  const [dot,name,v,bar,pct] = r.tr.children;
+  const [dot,name,v,sparkCell,bar,pct] = r.tr.children;
   dot.textContent = active ? "●" : "○";
   dot.style.color = active ? c : COLORS.dim;
   name.style.color = active ? c : COLORS.dim;
   v.textContent = valText; v.style.color = active ? c : COLORS.dim;
-  bar.firstElementChild.style.width = (frac*100).toFixed(1)+"%";
-  bar.firstElementChild.style.background =
+  const fill = bar.firstElementChild.firstElementChild; /* <i> inside the track span */
+  fill.style.width = (frac*100).toFixed(1)+"%";
+  fill.style.background =
       frac < .6 ? c : frac < .85 ? COLORS.yellow : COLORS.red;
   pct.textContent = max
       ? (frac*100).toFixed(1).padStart(5)+"%"+(val/max>1?"+":"")
       : "";
   pct.style.color = active ? c : COLORS.dim;
+  /* mini trend plot — fixed 0..100%-of-link scale, no auto-scaling */
+  r.hist.push(frac);
+  if (r.hist.length > SPARK_N) r.hist.shift();
+  drawSpark(r);
 }
 
 /* ---------- header (fixed columns: name | % | name | % | (vals) | power) --- */

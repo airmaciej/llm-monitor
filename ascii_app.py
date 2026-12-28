@@ -28,7 +28,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "v7.2"
+VERSION = "v7.3"
 # Windows: bundled lib/ first; Linux: venv psutil wins, lib/ appended last
 # (the bundled psutil binary is Windows-only; rich/pynvml are pure Python).
 _WIN = sys.platform == "win32"
