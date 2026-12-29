@@ -100,7 +100,7 @@ def pcie_capacity_bps(handle) -> float:
 
 
 class Sampler:
-    VERSION = "v7.3"
+    VERSION = "v7.4"
 
     def __init__(self, peak_bps: float, disk_max_bps: float,
                  cpu_ppt: float = 142.0, cpu_idle: float = 25.0):
@@ -161,10 +161,12 @@ class Sampler:
 
         # background sampling: one fixed-rate thread feeds the cache, HTTP
         # handlers only read the latest snapshot (no concurrent samples ->
-        # cpu_percent deltas are always a clean ~1 s, never 0)
+        # cpu_percent deltas are always one clean interval, never 0).
+        # The period is runtime-switchable via /api/refresh (set_interval).
         self._lock = threading.Lock()
         self._latest = None
         self._stop = threading.Event()
+        self._interval = 1.0   # sampling period, seconds (100 ms .. 5 s)
 
     def start(self):
         def loop():
@@ -184,12 +186,26 @@ class Sampler:
                           "is denied — run the monitor as administrator "
                           "(llm_monitor.ps1 self-elevates) to get real CPU "
                           "package power.", flush=True)
-                self._stop.wait(1.0)
+                self._stop.wait(self._interval)
         threading.Thread(target=loop, daemon=True, name="sampler").start()
 
     def latest(self):
         with self._lock:
             return self._latest
+
+    def set_interval(self, ms: int):
+        """Switch sampling resolution at runtime (100..5000 ms).
+
+        Also restarts the DRAM sampler with the matching uProf window, so
+        short bursts become visible at 100 ms and the calm 1 s averages
+        come back when switched off.
+        """
+        self._interval = max(0.1, min(5.0, ms / 1000.0))
+        if self.dram is not None:
+            try:
+                self.dram.set_interval(int(self._interval * 1000))
+            except Exception:
+                pass
 
     def close(self):
         self._stop.set()
@@ -299,6 +315,7 @@ class Sampler:
                         + sum(d["rx"] or 0 for d in devices)
                         + sum(d["tx"] or 0 for d in devices),
             "peak": self.peak,
+            "refresh_ms": int(round(self._interval * 1000)),
         }
 
 
@@ -332,6 +349,21 @@ class Handler(BaseHTTPRequestHandler):
                            "application/json")
                 return
             self._send(200, json.dumps(snap).encode(), "application/json")
+        elif path == "/api/refresh":
+            # /api/refresh?ms=100 .. 5000 — switch sampling resolution
+            qs = self.path.split("?", 1)[1] if "?" in self.path else ""
+            ms = 1000
+            for part in qs.split("&"):
+                if part.startswith("ms="):
+                    try:
+                        ms = int(part[3:])
+                    except ValueError:
+                        pass
+            ms = max(100, min(5000, ms))
+            if self.state is not None:
+                self.state.set_interval(ms)
+            self._send(200, json.dumps({"ok": True, "interval_ms": ms}).encode(),
+                       "application/json")
         elif path == "/api/stop":
             self._send(200, b'{"ok": true}', "application/json")
             def _exit():

@@ -20,6 +20,13 @@
   .toolbar{display:flex;align-items:center;justify-content:space-between;
            gap:8px;padding:0 4px 10px}
   .toolbar .ver{font-size:12px;color:var(--dim);white-space:nowrap}
+  .tbtns{display:flex;gap:8px;align-items:center}
+  #res{font:12px Consolas,Menlo,monospace;color:var(--dim);
+       background:transparent;border:1px solid var(--border);border-radius:6px;
+       padding:4px 10px;cursor:pointer;white-space:nowrap}
+  #res:hover{border-color:var(--dim)}
+  #res.fast{color:var(--green);border-color:var(--green)}
+  #res:disabled{color:var(--dim);border-color:var(--border);cursor:default}
   #stop{font:12px Consolas,Menlo,monospace;color:var(--red);
         background:transparent;border:1px solid var(--red);border-radius:6px;
         padding:4px 14px;cursor:pointer;white-space:nowrap}
@@ -93,7 +100,11 @@
 
 <div class="toolbar">
   <span class="ver" id="ver">llm_monitor v7</span>
-  <button id="stop" title="stop the monitor on this PC">■ STOP monitor</button>
+  <span class="tbtns">
+    <button id="res" data-ms="1000"
+            title="sampling resolution: 1 s averages (default) or ~100 ms windows (noisier, short bursts become visible)">1 s</button>
+    <button id="stop" title="stop the monitor on this PC">■ STOP monitor</button>
+  </span>
 </div>
 
 <header>
@@ -313,6 +324,9 @@ async function tick(){
   try{
     const s = await (await fetch("/api/sample")).json();
     if (s.version) $("ver").textContent = "llm_monitor " + s.version;
+    /* keep the resolution button in sync with the server (page reload, etc.) */
+    if (s.refresh_ms && Number($("res").dataset.ms) !== s.refresh_ms)
+      setRefresh(s.refresh_ms);
     const devs = s.devices || [];
     const dramReal = s.dram_r != null;
     const dramTot = dramReal ? s.dram_r + (s.dram_w||0) : s.dram_est;
@@ -383,11 +397,30 @@ $("stop").addEventListener("click", async () => {
   try { await fetch("/api/stop"); } catch (e) {}
   const st = $("stop");
   st.disabled = true; st.textContent = "stopped";
+  $("res").disabled = true;
   document.querySelectorAll("section.panel").forEach(p => p.style.display = "none");
   $("stopped").style.display = "block";
 });
 
-setInterval(tick, 1000); tick();
+/* ---- sampling-resolution switch: 1 s (default) <-> ~100 ms ---- */
+let tickTimer = null;
+function setRefresh(ms){
+  ms = Math.round(ms);
+  if (tickTimer) clearInterval(tickTimer);
+  tickTimer = setInterval(tick, ms);
+  const b = $("res");
+  b.dataset.ms = ms;
+  b.textContent = ms <= 250 ? "100 ms" : "1 s";
+  b.classList.toggle("fast", ms <= 250);
+}
+$("res").addEventListener("click", async () => {
+  const next = Number($("res").dataset.ms) === 1000 ? 100 : 1000;
+  try {
+    const j = await (await fetch("/api/refresh?ms=" + next)).json();
+    if (j.ok) setRefresh(j.interval_ms);
+  } catch (e) { /* server restarting — next tick resyncs from the payload */ }
+});
+setRefresh(Number($("res").dataset.ms) || 1000); tick();
 </script>
 </body>
 </html>

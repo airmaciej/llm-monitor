@@ -1,4 +1,4 @@
-# LLM Monitor v7.3 — web dashboard + ASCII version (Windows + Linux)
+# LLM Monitor v7.4 — web dashboard + ASCII version (Windows + Linux)
 
 *vibed by maciej@gmx.net*
 
@@ -7,9 +7,11 @@ with real DRAM bandwidth, per-branch utilization bars and a static legend.
 Two flavours, same collector core and the same values/logic:
 
 * **web dashboard** — `llm_monitor.ps1` → opens http://localhost:8765
-  (STOP button in the toolbar shuts this instance down; the version is
-  shown in the top-left corner; compact centered layout, phone-friendly —
-  no horizontal scrolling)
+  (STOP button in the toolbar shuts this instance down; a second toolbar
+  button toggles the **sampling resolution** between 1 s averages
+  (default) and ~100 ms windows for watching short bursts — uProf snaps
+  the window to 112 ms on Zen 3; the version is shown in the top-left
+  corner; compact centered layout, phone-friendly — no horizontal scrolling)
 * **ASCII/terminal GUI** — `llm_monitor_ascii.ps1` → rich TUI, no browser
   (always renders from the first line down; if the window is too small the
   bottom is cropped — no scroll drift, no reordered lines; version shown
@@ -81,7 +83,9 @@ the port. The STOP button still shuts an instance down cleanly.
       Without elevation the value stays an estimate and the console shows
       a one-line hint explaining this.
     * Caveats (all degrade gracefully to the estimate, marked `(est.)`):
-      HWiNFO not running / option off / closed → `(est.)`;
+      HWiNFO not running / option off / closed → `(est.)` — closing HWiNFO
+      is detected within ~5 s (the mapping is re-checked by name, so a
+      frozen buffer can never linger);
       the free HWiNFO version stops publishing shared memory after ~12 h
       of uptime — reopen HWiNFO and the real value returns automatically.
     * LibreHardwareMonitor is an open-source alternative in the same

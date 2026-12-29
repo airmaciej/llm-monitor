@@ -10,8 +10,12 @@ estimate whenever HWiNFO is available.
 
 Detection & degradation (never crash, never fake):
   * mapping missing        -> HWiNFO not running / option off  -> None
-  * stale poll (>30 s)     -> HWiNFO closed, or the free version
-                              stopped publishing (~12 h session limit) -> None
+  * HWiNFO closed          -> the named section dies with its last handle;
+                              re-opened by name every 5 s, so the estimate
+                              takes over within ~5 s of closing HWiNFO -> None
+  * stale poll (>90 s)     -> HWiNFO stopped publishing (closed, or the free
+                              version's ~12 h session limit); stays degraded
+                              until polling resumes             -> None
   * header fails sanity    -> format changed / corrupt          -> None
 All reads return None in those cases and the monitor falls back to its
 estimate, clearly marked "(est.)" in both GUIs. Detection is live: if
@@ -62,6 +66,10 @@ _STALE_S = 90.0                   # HWiNFO poll period is user-configurable
 _OPEN_RETRY_S = 10.0              # re-try opening the mapping this often
                                   # (HWiNFO may start / enable Shared Memory
                                   #  after the monitor is already running)
+_REOPEN_CHECK_S = 5.0             # how often to re-open the mapping to tell
+                                  # "HWiNFO still runs" from "HWiNFO was
+                                  # closed" (a held handle would otherwise
+                                  # keep a frozen buffer readable forever)
 
 # CPU package power, tried in order. Exact matches first, then substrings.
 # (unit must be W for substring matches.)
@@ -90,6 +98,7 @@ class HwInfoShm:
         self._last_poll = 0
         self._last_change = 0.0
         self._last_open_attempt = 0.0
+        self._last_reopen = time.monotonic()
         self._dead = False
         # True when the mapping EXISTS but our process may not open it
         # (HWiNFO runs elevated and creates an admin-only DACL) — the
@@ -111,11 +120,12 @@ class HwInfoShm:
                                           ctypes.c_ulong, ctypes.c_ulong,
                                           ctypes.c_size_t]
             self._k32 = k32
+            denied = False
             for name in _MAPPING_NAMES:
                 h = k32.OpenFileMappingW(_FILE_MAP_READ, False, name)
                 if not h:
                     if ctypes.get_last_error() == 5:   # ERROR_ACCESS_DENIED
-                        self.access_denied = True
+                        denied = True
                     continue
                 view = k32.MapViewOfFile(h, _FILE_MAP_READ, 0, 0, 0)
                 if not view:
@@ -123,8 +133,12 @@ class HwInfoShm:
                     continue
                 self._h_map, self._h_view, self._name = h, view, name
                 self.ok = True
+                self.access_denied = False
                 self._last_change = time.monotonic()
                 return
+            # nothing opened: only claim "denied" if some probe actually
+            # hit ERROR_ACCESS_DENIED (a plain "not found" is not denial)
+            self.access_denied = denied
         except Exception:
             self.ok = False
 
@@ -143,6 +157,45 @@ class HwInfoShm:
         self.ok = False
 
     # ----------------------------------------------------------------- read
+
+    def _reopen_check(self):
+        """Detect that HWiNFO was closed while the monitor keeps running.
+
+        The named section object outlives HWiNFO as long as any handle stays
+        open — ours would keep a frozen buffer readable forever. So every
+        _REOPEN_CHECK_S we drop our handles and re-open by name: HWiNFO
+        alive -> re-open succeeds, nothing changes; HWiNFO closed -> the
+        section is gone and ok goes False (the estimate takes over within
+        seconds). _last_poll/_last_change are NOT touched: a restarted
+        HWiNFO has a new poll value and _snapshot() recovers on its own.
+        """
+        k32 = getattr(self, "_k32", None)
+        if k32 is None or not self.ok:
+            return
+        try:
+            if self._h_view:
+                k32.UnmapViewOfFile(ctypes.c_void_p(self._h_view))
+            if self._h_map:
+                k32.CloseHandle(ctypes.c_void_p(self._h_map))
+        except Exception:
+            pass
+        self._h_view = self._h_map = None
+        self.ok = False
+        try:
+            h = k32.OpenFileMappingW(_FILE_MAP_READ, False, self._name)
+        except Exception:
+            h = None
+        if not h:
+            # gone -> ok stays False; error 5 means "exists but not for us"
+            self.access_denied = ctypes.get_last_error() == 5
+            return
+        view = k32.MapViewOfFile(h, _FILE_MAP_READ, 0, 0, 0)
+        if not view:
+            k32.CloseHandle(h)
+            return
+        self._h_map, self._h_view = h, view
+        self.ok = True
+        self.access_denied = False
 
     def _snapshot(self) -> bytes | None:
         """Header + full payload as one bytes blob, or None if unusable."""
@@ -169,9 +222,10 @@ class HwInfoShm:
                 self._last_change = now
                 self._dead = False        # HWiNFO (re)started -> recover
             elif now - self._last_change > _STALE_S:
-                # HWiNFO stopped updating (closed, or free-version 12 h limit)
-                # — not permanent: if polling resumes we read again
-                self._last_change = now
+                # HWiNFO stopped updating (closed, or free-version 12 h
+                # limit). Stay degraded until polling resumes — do NOT
+                # refresh _last_change here, or the frozen buffer would be
+                # served again for the next _STALE_S seconds.
                 return None
             return ctypes.string_at(ctypes.c_void_p(self._h_view), total)
         except Exception:
@@ -208,16 +262,21 @@ class HwInfoShm:
 
     def cpu_power_w(self) -> float | None:
         """Real CPU package power in watts, or None (degrade to estimate)."""
+        now = time.monotonic()
         # HWiNFO (or its Shared Memory option) may appear AFTER we started:
         # re-try opening the mapping every _OPEN_RETRY_S instead of giving
         # up at construction time.
         if not self.ok and not self._dead:
-            now = time.monotonic()
             if now - self._last_open_attempt >= _OPEN_RETRY_S:
                 self._last_open_attempt = now
                 self._open()
             if not self.ok:
                 return None
+        # ... and may disappear again: re-open by name every _REOPEN_CHECK_S
+        # to tell "HWiNFO closed" from "frozen buffer we still hold open".
+        if now - self._last_reopen >= _REOPEN_CHECK_S:
+            self._last_reopen = now
+            self._reopen_check()
         buf = self._snapshot()
         if buf is None:
             return None

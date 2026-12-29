@@ -158,6 +158,7 @@ class DramSampler:
     """AMDuProfPcm child process + CSV tail. read() -> dict or None (GB/s)."""
 
     def __init__(self, interval_ms: int = 1000):
+        self.interval_ms = interval_ms
         self.exe = find_pcm()
         self.proc = None
         self.path = None
@@ -167,6 +168,21 @@ class DramSampler:
         self.job = _KillJob()     # OS kills the child if we ever die abruptly
         if self.exe:
             self._start(interval_ms)
+
+    def set_interval(self, interval_ms: int):
+        """Restart the uProf child with a new sampling window (ms).
+
+        uProf snaps the window to a multiple of its internal sampling
+        period (100 ms -> 112 ms on Zen 3); fine — each CSV row reports
+        the bandwidth averaged over the actual window.
+        """
+        if self.exe is None or interval_ms == self.interval_ms:
+            return
+        self.interval_ms = interval_ms
+        self._restarts = 0
+        self.close()
+        self.job = _KillJob()   # close() destroyed the old job object
+        self._start(interval_ms)
 
     # ------------------------------------------------------------ lifecycle
 
@@ -265,7 +281,7 @@ class DramSampler:
             return None
         if self.proc.poll() is not None:      # child died — restart
             self.close()
-            self.__init__(1000)
+            self.__init__(self.interval_ms)
             return self.last
         now = time.monotonic()
         delay = min(STALL_S * (2 ** self._restarts), MAX_BACKOFF)
@@ -274,7 +290,7 @@ class DramSampler:
         if stalled:                            # driver stuck — restart with counter reclaim
             streak = self._restarts + 1
             self.close()
-            self.__init__(1000)
+            self.__init__(self.interval_ms)
             self._restarts = streak            # keep backoff across re-init
             return self.last
         try:
