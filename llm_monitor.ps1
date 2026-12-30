@@ -55,4 +55,12 @@ if (-not (Test-Path $PyExe)) {
 }
 
 $env:PYTHONIOENCODING = "utf-8"
-& $PyExe (Join-Path $PSScriptRoot "app.py") @args
+
+# convenience: --ascii launches the terminal GUI instead of the web
+# dashboard (same flag as llm_monitor.sh on Linux)
+$ScriptName = "app.py"
+if ($args -contains "--ascii") {
+    $ScriptName = "ascii_app.py"
+    $args = @($args | Where-Object { $_ -ne "--ascii" })
+}
+& $PyExe (Join-Path $PSScriptRoot $ScriptName) @args

@@ -1,4 +1,4 @@
-# LLM Monitor v7.4 — web dashboard + ASCII version (Windows + Linux)
+# LLM Monitor v7.4.1 — web dashboard + ASCII version (Windows + Linux)
 
 *vibed by maciej@gmx.net*
 
@@ -12,7 +12,8 @@ Two flavours, same collector core and the same values/logic:
   (default) and ~100 ms windows for watching short bursts — uProf snaps
   the window to 112 ms on Zen 3; the version is shown in the top-left
   corner; compact centered layout, phone-friendly — no horizontal scrolling)
-* **ASCII/terminal GUI** — `llm_monitor_ascii.ps1` → rich TUI, no browser
+* **ASCII/terminal GUI** — `llm_monitor_ascii.ps1` (or `llm_monitor.ps1
+  --ascii`) → rich TUI, no browser
   (always renders from the first line down; if the window is too small the
   bottom is cropped — no scroll drift, no reordered lines; version shown
   in the first line)
